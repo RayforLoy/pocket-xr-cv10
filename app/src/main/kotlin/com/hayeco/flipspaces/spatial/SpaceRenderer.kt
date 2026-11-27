@@ -419,6 +419,10 @@ class SpaceRenderer internal constructor(
     private val cv10FramePoses: Cv10FramePoseWriter? = null,
 ) : GLSurfaceView.Renderer {
     private val tag = "FlipSpaces/Space"
+    private var cv10ReferencePose: Quat? = null
+    private val captureCv10Reference: ((Quat?) -> Unit)? = if (cv10FramePoses?.supportsReference == true) {
+        { cv10ReferencePose = it }
+    } else null
 
     /** Text from the app's string resources, in the phone's language. */
     private fun str(id: Int, vararg args: Any): String = context.getString(id, *args)
@@ -1486,8 +1490,10 @@ class SpaceRenderer internal constructor(
         // Match the external CV10 presentation time while leaving virtual display pacing and EGL stamps intact.
         val opticalPoseNs = presentNs + cv10PoseOffsetNs
         val poseEpoch = if (cv10FramePoses != null) HeadTracker.recentresApplied.get() else -1
-        val trackedNow = if (ultrawide) canvasPose else HeadTracker.renderPose(opticalPoseNs)
+        val trackedNow = if (ultrawide) canvasPose else HeadTracker.renderPose(opticalPoseNs, reference = captureCv10Reference)
         head = HeadView.pose(follow.relative(trackedNow), manualYaw)
+        val referencePose = cv10ReferencePose?.takeIf { follow.mode == com.hayeco.flipspaces.core.spatial.FollowMode.BODY_ANCHOR }
+            ?.let { HeadView.pose(it, manualYaw) }
         this.head = head
         setHeadPos(headPositionAt(opticalPoseNs, hoverLocked))
         drawnHeads.add(opticalPoseNs, head)
@@ -1588,7 +1594,7 @@ class SpaceRenderer internal constructor(
         if (stamped && cv10FramePoses != null && drewPose && trackedNow != null && !ultrawide &&
             !hoverLocked && !warping && poseEpoch == HeadTracker.recentresApplied.get()
         ) {
-            cv10FramePoses.publish(stampNs, opticalPoseNs, poseEpoch, head, headTop ?: head, headBottom ?: head)
+            cv10FramePoses.publish(stampNs, opticalPoseNs, poseEpoch, head, headTop ?: head, headBottom ?: head, referencePose)
         }
         if (cv10PoseTrace) {
             val yaw = Angles.of(head.forward).yawDeg

@@ -435,7 +435,7 @@ object HeadTracker {
      * view snapping to head locked; after that, or with no pose, null, and (0.5.6) null for anything
      * that is not a finite rotation, so a bad stream draws exactly the head locked view ([HeadView]).
      */
-    fun renderPose(presentNs: Long = System.nanoTime(), record: Boolean = true): Quat? {
+    fun renderPose(presentNs: Long = System.nanoTime(), record: Boolean = true, reference: ((Quat?) -> Unit)? = null): Quat? {
         val sampleNs = lastSampleHostNs
         val since = if (sampleNs == 0L) Long.MAX_VALUE else (System.nanoTime() - sampleNs) / 1_000_000L
         val q = synchronized(predictor) {
@@ -456,6 +456,7 @@ object HeadTracker {
         // 0.5.32 (Mike, vc52: the windows still follow the head's natural tremor): the still head's lock. The frame's
         // own pose (record) moves it on; the rows' and the late warp's poses take the same hold or correction.
         val usable = HeadView.usable(q)
+        reference?.invoke(usable?.takeIf { HeadHold.use(since, true) == HeadHold.Use.PREDICT })
         // 0.5.64: the drawn orientation shook with small movements on Mike's Aura until it went through a One Euro
         // filter; the still lock then holds a pose that is already free of the tremor.
         val smoothed = synchronized(drawSmoothing) {
