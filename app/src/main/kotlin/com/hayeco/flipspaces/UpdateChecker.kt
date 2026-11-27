@@ -93,8 +93,9 @@ object UpdateChecker {
      */
     fun enabled(context: Context): Boolean = offered(context) && prefs(context).getBoolean(KEY_ON, true)
 
-    /** Whether this copy offers GitHub's updates at all; Settings hides its switch when not. 1.1.15: never the Play build. */
-    fun offered(context: Context): Boolean = UpdateCheck.runs(BuildConfig.PLAY_BUILD, installer(context, context.packageName), switchOn = true)
+    /** Whether this copy offers upstream GitHub updates. Settings uses this to show the update switch. */
+    fun offered(context: Context): Boolean =
+        !BuildConfig.CV10 && UpdateCheck.runs(BuildConfig.PLAY_BUILD, installer(context, context.packageName), switchOn = true)
 
     /** The package that installed [pkg] (Google Play, F-Droid, a browser's installer), or null (adb, unknown). */
     fun installer(context: Context, pkg: String): String? = runCatching {

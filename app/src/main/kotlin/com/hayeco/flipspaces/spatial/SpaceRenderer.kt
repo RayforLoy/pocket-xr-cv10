@@ -928,8 +928,11 @@ class SpaceRenderer(
         // 0.5.14: a side by side surface is always split; 2D there puts the same picture in both halves.
         // Ultrawide: the 3840 x 1080 surface is one flat canvas, not two eyes, though Android cannot tell it from 3D.
         stereo = if (cv10Optics) StereoMode.SIDE_BY_SIDE else StereoLayout.mode(next.surfaceWidth, next.surfaceHeight, !ultrawide)
-        eyes = if (cv10Optics || ultrawide) StereoLayout.eyes(stereo, next.surfaceWidth, next.surfaceHeight, store.ipdMm)
-        else com.hayeco.flipspaces.core.spatial.ViewModeChoice.eyes(viewPlan, next.surfaceWidth, next.surfaceHeight, store.ipdMm)
+        eyes = when {
+            cv10Optics -> StereoLayout.eyes(StereoMode.SIDE_BY_SIDE, next.surfaceWidth, next.surfaceHeight, store.ipdMm)
+            ultrawide -> StereoLayout.eyes(StereoMode.MONO, next.surfaceWidth, next.surfaceHeight, store.ipdMm)
+            else -> com.hayeco.flipspaces.core.spatial.ViewModeChoice.eyes(viewPlan, next.surfaceWidth, next.surfaceHeight, store.ipdMm)
+        }
         appliedPlan = viewPlan
         // 0.5.26: the projection is the glasses' screen in this mode, so 2D uses their full field of view.
         val sbs = stereo == StereoMode.SIDE_BY_SIDE
@@ -1163,8 +1166,10 @@ class SpaceRenderer(
         drainDisplayEvents()
         logThermal()
         offHead.update(HeadTracker.tracking && HeadTracker.lyingStill, nowMs)?.let { Log.i(tag, it) }
-        followGlassesScreen()
-        if (!cv10Optics) syncPictureAdjust()
+        if (!cv10Optics) {
+            followGlassesScreen()
+            syncPictureAdjust()
+        }
         // 0.5.26: why the Glasses warp turned itself off (or was refused), said on the glasses.
         // 1.4.1: a line from the display control (Steady mode in 6DoF on the One series).
         GlassesNotice.take()?.let { (text, ms) -> say(text, ms) }
