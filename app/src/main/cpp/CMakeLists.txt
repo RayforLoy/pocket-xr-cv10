@@ -2,8 +2,8 @@
 cmake_minimum_required(VERSION 3.22.1)
 project(flipspaces_frametimes C CXX)
 
-add_library(flipspaces_frametimes SHARED frame_timestamps.cpp)
-target_link_libraries(flipspaces_frametimes EGL log)
+add_library(flipspaces_frametimes SHARED frame_timestamps.cpp cv10_foveation.cpp)
+target_link_libraries(flipspaces_frametimes EGL GLESv3 log)
 
 # 1.6.9: isochronous USB reads for UVC cameras that stream that way (the XREAL Air 2 Ultra's tracking cameras).
 add_library(pocketxr_usbiso SHARED usb_iso.c)

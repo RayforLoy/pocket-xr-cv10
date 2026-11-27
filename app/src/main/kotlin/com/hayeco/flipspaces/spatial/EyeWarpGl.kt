@@ -1,6 +1,14 @@
 package com.hayeco.flipspaces.spatial
 
 import android.opengl.GLES30
+import androidx.annotation.Keep
+
+@Keep
+private object Cv10Foveation {
+    val loaded = runCatching { System.loadLibrary("flipspaces_frametimes") }.isSuccess
+    external fun create(width: Int, height: Int, firstFbo: Int, secondFbo: Int): Int
+    external fun useAttachment(enabled: Boolean)
+}
 
 /**
  * 0.5.25: the per-eye late warp's GL side, side by side 3D only. Two eye buffers
@@ -10,7 +18,7 @@ import android.opengl.GLES30
  * per-row pose does it. One full screen triangle per eye, one bilinear tap a pixel: well under 1 ms of GPU.
  * GL thread only; every object belongs to the context it was made in ([release] on a new one).
  */
-internal class EyeWarpGl {
+internal class EyeWarpGl(private val cv10Optics: Boolean) {
     private var program = 0
     private var uTex = -1
     private var uTop = -1
@@ -20,6 +28,7 @@ internal class EyeWarpGl {
     private val fbo = IntArray(2)
     private val tex = IntArray(2)
     private val fence = LongArray(2)
+    private var shadingRateTexture = 0
     var width = 0
         private set
     var height = 0
@@ -50,6 +59,9 @@ internal class EyeWarpGl {
             GLES30.glFramebufferTexture2D(GLES30.GL_FRAMEBUFFER, GLES30.GL_COLOR_ATTACHMENT0, GLES30.GL_TEXTURE_2D, tex[i], 0)
         }
         GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
+        if (cv10Optics && Cv10Foveation.loaded) {
+            shadingRateTexture = Cv10Foveation.create(w, h, fbo[0], fbo[1])
+        }
         width = w
         height = h
     }
@@ -57,10 +69,12 @@ internal class EyeWarpGl {
     /** Draw into buffer [slot] from here (the eye passes' viewports are window pixels, the same in it). */
     fun bindScene(slot: Int) {
         GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, fbo[slot])
+        if (shadingRateTexture != 0) Cv10Foveation.useAttachment(true)
     }
 
     /** The scene in [slot] went to the GPU: a fence to know when it is done. Back to the window. */
     fun sceneSubmitted(slot: Int) {
+        if (shadingRateTexture != 0) Cv10Foveation.useAttachment(false)
         if (fence[slot] != 0L) GLES30.glDeleteSync(fence[slot])
         fence[slot] = GLES30.glFenceSync(GLES30.GL_SYNC_GPU_COMMANDS_COMPLETE, 0)
         GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
@@ -111,6 +125,8 @@ internal class EyeWarpGl {
         }
         if (tex[0] != 0) GLES30.glDeleteTextures(2, tex, 0)
         if (fbo[0] != 0) GLES30.glDeleteFramebuffers(2, fbo, 0)
+        if (shadingRateTexture != 0) GLES30.glDeleteTextures(1, intArrayOf(shadingRateTexture), 0)
+        shadingRateTexture = 0
         tex.fill(0)
         fbo.fill(0)
         width = 0
@@ -120,6 +136,7 @@ internal class EyeWarpGl {
     /** The context is gone (a new one has no such objects): forget them without deleting. */
     fun forget() {
         program = 0
+        shadingRateTexture = 0
         tex.fill(0)
         fbo.fill(0)
         fence.fill(0L)

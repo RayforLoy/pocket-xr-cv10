@@ -1658,7 +1658,7 @@ class SpaceRenderer(
     private val warpDestList = ArrayList<IntArray>(2)
 
     /** The per-eye late warp's buffers and which one each frame shows. */
-    private val eyeWarp = EyeWarpGl()
+    private val eyeWarp = EyeWarpGl(cv10Optics)
     private val lateWarp = com.hayeco.flipspaces.core.spatial.LateWarpFrames()
 
     /** The shown scene's age at its present (its own present to this frame's), ms. */
