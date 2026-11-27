@@ -98,6 +98,7 @@ class SpaceActivity : Activity() {
     private lateinit var view: GLSurfaceView
     private lateinit var renderer: SpaceRenderer
     private var cv10Output: Surface? = null
+    private var cv10PoseWriter: Cv10FramePoseWriter? = null
 
     /** The display the Space opened on; when it is not the phone's and the Space lands there, the glasses went away. */
     private var openedOn = Display.INVALID_DISPLAY
@@ -164,7 +165,10 @@ class SpaceActivity : Activity() {
         opaqueWindow(window)
         cv10Output = readCv10Output()
         val eyeSize = if (cv10Output != null) intent.getIntExtra(CV10_DIRECT_EYE_SIZE, 0) else 0
-        renderer = SpaceRenderer(this, cv10Optics, eyeSize)
+        if (cv10Output != null) {
+            cv10PoseWriter = intent.extras?.getBinder(Cv10FramePoseWriter.EXTRA)?.let(Cv10FramePoseWriter::open)
+        }
+        renderer = SpaceRenderer(this, cv10Optics, eyeSize, cv10PoseWriter)
         view = newGlView(this)
         setContentView(view)
         hideBars()
@@ -1437,6 +1441,8 @@ class SpaceActivity : Activity() {
         com.hayeco.flipspaces.pointer.MouseRoute.release(view)
         if (cv10Output != null) {
             view.onPause()
+            cv10PoseWriter?.close()
+            cv10PoseWriter = null
             cv10Output?.release()
             cv10Output = null
         }

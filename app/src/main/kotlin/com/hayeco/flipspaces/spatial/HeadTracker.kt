@@ -1205,12 +1205,13 @@ object HeadTracker {
     }
 
     /** Poses from before a recentre or a new mount are in the old frame: the prediction starts from the new one. Reader thread. */
-    private fun restartPrediction(fusion: HeadFusion) {
+    private fun restartPrediction(fusion: HeadFusion, recentred: Boolean = false) {
         pose = fusion.pose()
         val now = System.nanoTime()
         synchronized(predictor) {
             predictor.reset()
             pose?.let { predictor.add(it.orientation, it.angularVelocity, now) }
+            if (recentred) recentresApplied.incrementAndGet()
         }
         lastSampleHostNs = now
         history.clear()
@@ -1585,10 +1586,9 @@ object HeadTracker {
                 // 0.5.21: the turn the recentre gave the frame, for the glasses' record.
                 val turn = (fusion.pose().orientation * before.conjugate()).normalized()
                 frameRef = frameRef.copy(jump = (turn * frameRef.jump).normalized())
-                restartPrediction(fusion)
+                restartPrediction(fusion, recentred = true)
                 // 1.2.13 (Discussion #81): a steady recentre is a head looking ahead, so its gravity checks the layout.
                 checkAxes(fusion)
-                recentresApplied.incrementAndGet()
             }
             val silentS = (nowMs - lastImuMs) / 1000
             if (silentS >= NO_REPORT_SECONDS) {

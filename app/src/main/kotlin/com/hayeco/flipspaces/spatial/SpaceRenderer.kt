@@ -412,10 +412,11 @@ private class PanelGl(var panel: SpacePanel, private val frames: PanelDrain, bro
  * land inside the app's content and every scroll is logged (FlipSpaces/Input); the mode is
  * logged only when it really changes; a trackpad touch gives focus back to the focused panel.
  */
-class SpaceRenderer(
+class SpaceRenderer internal constructor(
     private val context: Context,
     private val cv10Optics: Boolean = false,
     private val cv10DirectEyeSize: Int = 0,
+    private val cv10FramePoses: Cv10FramePoseWriter? = null,
 ) : GLSurfaceView.Renderer {
     private val tag = "FlipSpaces/Space"
 
@@ -1484,6 +1485,7 @@ class SpaceRenderer(
         clockPlan?.let { frameClock.record(it.stampNs, it.poseNs, poseNs) }
         // Match the external CV10 presentation time while leaving virtual display pacing and EGL stamps intact.
         val opticalPoseNs = presentNs + cv10PoseOffsetNs
+        val poseEpoch = if (cv10FramePoses != null) HeadTracker.recentresApplied.get() else -1
         val trackedNow = if (ultrawide) canvasPose else HeadTracker.renderPose(opticalPoseNs)
         head = HeadView.pose(follow.relative(trackedNow), manualYaw)
         this.head = head
@@ -1513,12 +1515,14 @@ class SpaceRenderer(
         val rows = if (!warping && store.rowPoseFor(stereo == StereoMode.SIDE_BY_SIDE) && HeadTracker.tracking) rowTimingNow(periodNs) else null
         val headTop = rows?.takeUnless { hoverLocked || ultrawide }?.let { HeadView.pose(follow.relative(HeadTracker.renderPose(opticalPoseNs + it.topNs, record = false)), manualYaw) }
         val headBottom = rows?.takeUnless { hoverLocked || ultrawide }?.let { HeadView.pose(follow.relative(HeadTracker.renderPose(opticalPoseNs + it.bottomNs, record = false)), manualYaw) }
+        var drewPose = true
         if (warpEyes) {
             // 0.5.25: the newest buffer turned onto the window by the newest pose, the top and the bottom row's when
             // the per-row pose is on (the row model at 60 Hz), each eye through its own homography.
             // 0.5.26: the newest scene only if the GPU has finished it, else the one
             // before; the warp never queues behind a scene still drawing.
             val src = lateWarp.forWarp { eyeWarp.sceneDone(it) }
+            drewPose = src != null
             if (src != null) {
                 val top = headTop ?: head
                 val bottom = headBottom ?: head
@@ -1580,7 +1584,12 @@ class SpaceRenderer(
         }
         // 0.5.16: each time the half frame cap lifts (or comes back), why.
         late.budget.takeCapEvent()?.let { Log.i(tag, it) }
-        stampPresentTime(stampNs)
+        val stamped = stampPresentTime(stampNs)
+        if (stamped && cv10FramePoses != null && drewPose && trackedNow != null && !ultrawide &&
+            !hoverLocked && !warping && poseEpoch == HeadTracker.recentresApplied.get()
+        ) {
+            cv10FramePoses.publish(stampNs, opticalPoseNs, poseEpoch, head, headTop ?: head, headBottom ?: head)
+        }
         if (cv10PoseTrace) {
             val yaw = Angles.of(head.forward).yawDeg
             Log.i(tag, "CV10_POCKET_STAMP stamp=$stampNs pose=$opticalPoseNs at=$poseNs swap=${System.nanoTime()} yaw=$yaw warp=$warpEyes")
@@ -2563,8 +2572,8 @@ class SpaceRenderer(
      * after a newer one is due is dropped rather than shown late, so the queue never holds a frame
      * drawn for an older head pose. Logged once if the driver refuses it.
      */
-    private fun stampPresentTime(presentNs: Long) {
-        if (presentStampFailed) return
+    private fun stampPresentTime(presentNs: Long): Boolean {
+        if (presentStampFailed) return false
         val ok = runCatching {
             EGLExt.eglPresentationTimeANDROID(EGL14.eglGetCurrentDisplay(), EGL14.eglGetCurrentSurface(EGL14.EGL_DRAW), presentNs)
         }.getOrDefault(false)
@@ -2572,6 +2581,7 @@ class SpaceRenderer(
             presentStampFailed = true
             Log.w(tag, "frames are not stamped with their present time (eglPresentationTimeANDROID refused, EGL error 0x${Integer.toHexString(EGL14.eglGetError())}); the pose is still predicted to it")
         }
+        return ok
     }
 
     /** 0.5.3: each panel's images for the perf line: taken off the display, replaced unread, held now, copied. */
