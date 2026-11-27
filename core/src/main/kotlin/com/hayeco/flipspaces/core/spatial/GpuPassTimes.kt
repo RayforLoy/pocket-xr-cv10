@@ -5,13 +5,12 @@ import java.util.Locale
 /**
  * 0.5.16: the GPU's own time for each pass of a Space frame,
  * from GL timer queries (EXT_disjoint_timer_query), next to the late draw's figure. The late draw
- * times a frame from the pose sample to its GPU fence, which also counts any wait for a GPU busy
- * with other work (SurfaceFlinger composing the glasses on the GPU, MediaPipe's GPU inference). The
- * passes' own time against the fence figure tells the Space's own work from that contention.
+ * times a frame from the pose sample to its GPU fence. The two measurements cover different
+ * intervals and are reported side by side.
  *
  * [passes] names the passes in the order they run ("prepare", "left eye", "right eye"). Each frame
- * whose results all came back is one [addFrame]; a frame whose queries the driver marked disjoint
- * (the GPU clock changed, a power state) is counted apart and not used.
+ * whose results all came back is one [addFrame]. Disjoint frames and frames with a saturated
+ * 32-bit query are counted apart and excluded from the timing distributions.
  */
 class GpuPassTimes(val passes: List<String>, window: Int = 300) {
     private val each = passes.map { RollingStats(window) }
@@ -21,12 +20,19 @@ class GpuPassTimes(val passes: List<String>, window: Int = 300) {
         private set
     var disjoint = 0L
         private set
+    var saturated = 0L
+        private set
 
     /** Why there are no figures (no extension, queries failed); null while they come. */
     var unavailable: String? = null
 
-    /** One frame's GPU time per pass, ns, in [passes] order; a pass not run that frame is 0. */
+    /** Unsigned 32-bit query results in ns, in [passes] order. A pass not run is 0. */
     fun addFrame(ns: LongArray) {
+        if (ns.any { it == 0xFFFF_FFFFL }) {
+            saturated++
+            return
+        }
+
         var sum = 0L
         for (i in passes.indices) {
             val v = ns.getOrElse(i) { 0L }.coerceAtLeast(0L)
@@ -47,22 +53,20 @@ class GpuPassTimes(val passes: List<String>, window: Int = 300) {
     fun p99Ms(pass: Int): Double = each[pass].percentile(0.99)
 
     /**
-     * The log line, with the late draw's pose to fence figures ([drawP50Ms], [drawP99Ms]) so the
-     * wait for the GPU shows: the draw less the passes' own time.
+     * Report the GPU queries and the separate late draw's pose-to-fence times.
      */
     fun line(drawP50Ms: Double?, drawP99Ms: Double?): String {
         unavailable?.let { return "gpu passes: no timer figures ($it)" }
-        if (total.count == 0) return "gpu passes: no results yet (%d disjoint)".format(Locale.ROOT, disjoint)
+        val excluded = "%d disjoint, %d saturated".format(Locale.ROOT, disjoint, saturated)
+        if (total.count == 0) return "gpu passes: no valid results yet ($excluded)"
         val per = passes.indices.joinToString(", ") { "%s p50 %.2f p99 %.2f".format(Locale.ROOT, passes[it], p50Ms(it), p99Ms(it)) }
         val against = if (drawP50Ms != null && drawP99Ms != null) {
-            "; the draw (pose to fence) p50 %.1f p99 %.1f ms, so about %.1f ms p50 and %.1f ms p99 of it is waiting for a GPU busy with other work".format(
-                Locale.ROOT, drawP50Ms, drawP99Ms, (drawP50Ms - totalP50Ms).coerceAtLeast(0.0), (drawP99Ms - totalP99Ms).coerceAtLeast(0.0),
-            )
+            "; the draw (pose to fence) p50 %.1f p99 %.1f ms".format(Locale.ROOT, drawP50Ms, drawP99Ms)
         } else {
             ""
         }
-        return "gpu passes (own GPU time, timer queries): %s; all p50 %.2f p99 %.2f ms over %d frames (%d disjoint left out)%s".format(
-            Locale.ROOT, per, totalP50Ms, totalP99Ms, total.count, disjoint, against,
+        return "gpu passes (timer queries): %s; all p50 %.2f p99 %.2f ms over %d frames (%s left out)%s".format(
+            Locale.ROOT, per, totalP50Ms, totalP99Ms, total.count, excluded, against,
         )
     }
 

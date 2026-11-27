@@ -5,9 +5,8 @@ import com.hayeco.flipspaces.core.spatial.GpuPassTimes
 
 /**
  * 0.5.16: GL timer queries (GL_EXT_disjoint_timer_query) around each pass
- * of a Space frame, so the log can tell the Space's own GPU work from waiting for a GPU busy with
- * other work ([GpuPassTimes]). The late draw's figure runs from the pose sample to the frame's GPU
- * fence and counts both.
+ * of a Space frame ([GpuPassTimes]). The late draw's figure separately measures time from the
+ * pose sample to the frame's GPU fence.
  *
  * Results are read [RING] frames later and never waited for: a slot whose results are not in yet
  * when it comes round again is dropped. A frame during which the driver reports the GPU disjoint
@@ -90,7 +89,7 @@ class GpuPassTimer(private val passes: Int, private val times: GpuPassTimes) {
         for (p in 0 until passes) {
             if (!used[s][p]) continue
             GLES30.glGetQueryObjectuiv(ids[s * passes + p], GLES30.GL_QUERY_RESULT, out, 0)
-            // Unsigned 32 bits of nanoseconds: up to 4.29 s, far beyond any pass.
+            // GpuPassTimes excludes saturated results from this unsigned 32-bit read.
             ns[p] = out[0].toLong() and 0xffffffffL
         }
         times.addFrame(ns)

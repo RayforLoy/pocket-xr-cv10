@@ -293,11 +293,16 @@ class Fixes0516Test {
     @Test
     fun theGpuPassLineSeparatesOwnWorkFromWaiting() {
         val g = GpuPassTimes(listOf("prepare", "left eye", "right eye"))
+        g.addFrame(longArrayOf(0xFFFF_FFFFL, 1_200_000L, 1_100_000L))
+        assertTrue(g.line(null, null).contains("no valid results yet (0 disjoint, 1 saturated)"))
         repeat(100) { g.addFrame(longArrayOf(400_000L, 1_200_000L, 1_100_000L)) }
+        repeat(3) { g.addFrame(longArrayOf(0xFFFF_FFFFL, 1_200_000L, 1_100_000L)) }
         g.addDisjoint()
         val line = g.line(9.2, 21.3)
         println(line)
-        assertTrue(line, line.contains("left eye p50 1.20") && line.contains("all p50 2.70") && line.contains("about 6.5 ms p50") && line.contains("1 disjoint"))
+        assertTrue(line, line.contains("left eye p50 1.20") && line.contains("all p50 2.70 p99 2.70"))
+        assertTrue(line, line.contains("over 100 frames (1 disjoint, 4 saturated left out)"))
+        assertTrue(line, line.contains("the draw (pose to fence) p50 9.2 p99 21.3 ms"))
         g.unavailable = "no GL_EXT_disjoint_timer_query"
         assertTrue(g.line(null, null).contains("no timer figures"))
     }
