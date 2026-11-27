@@ -16,6 +16,7 @@ import com.hayeco.flipspaces.Log
 import android.view.Display
 import android.view.InputDevice
 import android.view.KeyEvent
+import android.view.Surface
 import android.view.View
 import android.view.WindowInsets
 import android.view.WindowInsetsController
@@ -50,6 +51,14 @@ import com.hayeco.flipspaces.hands.HandInputManager
 import com.hayeco.flipspaces.platform.AppLauncher
 import com.hayeco.flipspaces.platform.DesktopWindow
 import com.hayeco.flipspaces.platform.InstalledApps
+import javax.microedition.khronos.egl.EGL10
+import javax.microedition.khronos.egl.EGLConfig
+import javax.microedition.khronos.egl.EGLDisplay
+import javax.microedition.khronos.egl.EGLSurface
+
+private const val SHELL_UID = 2000
+private const val CV10_DIRECT_SURFACE = "org.cv10.pocketxr.extra.RENDER_SURFACE"
+private const val CV10_DIRECT_EYE_SIZE = "org.cv10.pocketxr.extra.RENDER_EYE_SIZE"
 
 /**
  * The Space: full screen on the glasses, an OpenGL ES 3 scene of app panels around the user.
@@ -88,6 +97,7 @@ class SpaceActivity : Activity() {
     /** The GL view: in the window, or (0.5.1) in [presentation]. */
     private lateinit var view: GLSurfaceView
     private lateinit var renderer: SpaceRenderer
+    private var cv10Output: Surface? = null
 
     /** The display the Space opened on; when it is not the phone's and the Space lands there, the glasses went away. */
     private var openedOn = Display.INVALID_DISPLAY
@@ -152,7 +162,9 @@ class SpaceActivity : Activity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         window.decorView.setBackgroundColor(Color.BLACK)
         opaqueWindow(window)
-        renderer = SpaceRenderer(this, cv10Optics)
+        cv10Output = readCv10Output()
+        val eyeSize = if (cv10Output != null) intent.getIntExtra(CV10_DIRECT_EYE_SIZE, 0) else 0
+        renderer = SpaceRenderer(this, cv10Optics, eyeSize)
         view = newGlView(this)
         setContentView(view)
         hideBars()
@@ -182,11 +194,45 @@ class SpaceActivity : Activity() {
         outState.putInt(KEY_OPENED_ON, openedOn)
     }
 
+    private fun readCv10Output(): Surface? {
+        if (!cv10Optics || Build.VERSION.SDK_INT < 35 || !intent.hasExtra(CV10_DIRECT_SURFACE)) return null
+        val caller = initialCaller
+        if (caller.uid != SHELL_UID || caller.`package` != "com.android.shell") {
+            Log.w(MODE_TAG, "Rejected a CV10 render surface without shell launch identity")
+            return null
+        }
+        val eyeSize = intent.getIntExtra(CV10_DIRECT_EYE_SIZE, 0)
+        return intent.getParcelableExtra(CV10_DIRECT_SURFACE, Surface::class.java)?.let { surface ->
+            if (!surface.isValid || eyeSize !in 1600..3200) {
+                surface.release()
+                return null
+            }
+            surface
+        }
+    }
+
     private fun newGlView(context: android.content.Context): GLSurfaceView = GLSurfaceView(context).apply {
         setEGLContextClientVersion(3)
         // 0.5.19 (the eye passes' p99 13.5 ms against 6.6, the GPU shared with
         // the hand model and SurfaceFlinger): a high priority GPU context where the driver offers one.
         setEGLContextFactory(SpaceContextFactory)
+        cv10Output?.let { output ->
+            setEGLWindowSurfaceFactory(object : GLSurfaceView.EGLWindowSurfaceFactory {
+                override fun createWindowSurface(
+                    egl: EGL10, display: EGLDisplay, config: EGLConfig, nativeWindow: Any,
+                ): EGLSurface? {
+                    return egl.eglCreateWindowSurface(display, config, output, null).also {
+                        if (it != null && it != EGL10.EGL_NO_SURFACE) {
+                            Log.i(MODE_TAG, "CV10 Space renders directly into the Monado surface")
+                        }
+                    }
+                }
+
+                override fun destroySurface(egl: EGL10, display: EGLDisplay, surface: EGLSurface) {
+                    egl.eglDestroySurface(display, surface)
+                }
+            })
+        }
         preserveEGLContextOnPause = true
         // 0.5.18 (the Space and 4 layers composed on the GPU every frame,
         // the prepare pass waiting 13 ms on the window buffer): an opaque surface above its window, so
@@ -1389,6 +1435,11 @@ class SpaceActivity : Activity() {
         GlassesDisplayControl.configure(this, spaceUp = false, turnDuty = false)
         // The mouse goes back to Android, a press it held let go of.
         com.hayeco.flipspaces.pointer.MouseRoute.release(view)
+        if (cv10Output != null) {
+            view.onPause()
+            cv10Output?.release()
+            cv10Output = null
+        }
         renderer.shutdown()
         if (isFinishing && sessionToken != 0) PlainDisplaySession.spaceClosed(this, sessionToken)
         // 0.5.54: the Space session ends: a forced pacesetter goes back to SurfaceFlinger's own choice.

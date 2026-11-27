@@ -415,6 +415,7 @@ private class PanelGl(var panel: SpacePanel, private val frames: PanelDrain, bro
 class SpaceRenderer(
     private val context: Context,
     private val cv10Optics: Boolean = false,
+    private val cv10DirectEyeSize: Int = 0,
 ) : GLSurfaceView.Renderer {
     private val tag = "FlipSpaces/Space"
 
@@ -885,7 +886,9 @@ class SpaceRenderer(
     private val compositionProbe = CompositionProbe(context, tag)
 
     override fun onSurfaceChanged(gl: GL10?, width: Int, height: Int) {
-        applyViewport(viewport.withSurface(width, height).withInput(displayWidth, displayHeight), force = true)
+        val surface = if (cv10DirectEyeSize > 0) viewport.withSurface(2 * cv10DirectEyeSize, cv10DirectEyeSize)
+            else viewport.withSurface(width, height)
+        applyViewport(surface.withInput(displayWidth, displayHeight), force = true)
     }
 
     /**
@@ -1091,10 +1094,18 @@ class SpaceRenderer(
         @Volatile var screenDistanceM: Float = com.hayeco.flipspaces.core.spatial.ScreenDistance.DEFAULT_M
     }
 
+    private var directFrameStartNs = 0L
+
     override fun onDrawFrame(gl: GL10?) {
         gameClock?.let {
             drawGameClockFrame(it)
             return
+        }
+        // The direct BufferQueue does not wait for a SurfaceFlinger commit between swaps.
+        if (cv10DirectEyeSize > 0) {
+            val periodNs = displayPeriodNs.takeIf { it > 0L } ?: 11_111_111L
+            sleepUntil(directFrameStartNs + periodNs)
+            directFrameStartNs = System.nanoTime()
         }
         val start = System.nanoTime()
         val nowMs = SystemClock.uptimeMillis()
@@ -1352,7 +1363,7 @@ class SpaceRenderer(
         }
         // 0.5.14: until the window covers the display (DeX opened it 960x1080 in
         // 0.5.13), only black (clear on the glasses) is shown, never a squeezed portrait Space.
-        if (!windowGate.draw(viewport.surfaceWidth, viewport.surfaceHeight, displayWidth, displayHeight, nowMs)) {
+        if (cv10DirectEyeSize == 0 && !windowGate.draw(viewport.surfaceWidth, viewport.surfaceHeight, displayWidth, displayHeight, nowMs)) {
             GLES30.glClearColor(0f, 0f, 0f, 1f)
             GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT)
             if (windowGate.heldFrames == 1) Log.i(tag, "first frame held: window ${viewport.surfaceWidth}x${viewport.surfaceHeight} of display ${displayWidth}x$displayHeight; nothing drawn until it covers the display")

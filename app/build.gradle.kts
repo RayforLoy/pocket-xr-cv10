@@ -27,6 +27,7 @@ android {
             else -> "Pocket XR"
         })
         manifestPlaceholders["runtimeEnabled"] = (!cv10).toString()
+        manifestPlaceholders["cv10DirectSurface"] = cv10.toString()
         buildConfigField("boolean", "CV10", cv10.toString())
         minSdk = 30
         targetSdk = 36
