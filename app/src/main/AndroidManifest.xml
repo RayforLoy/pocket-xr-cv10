@@ -387,6 +387,7 @@
             tools:node="remove" />
         <service
             android:name=".openxr.OpenXrRuntimeService"
+            android:enabled="${runtimeEnabled}"
             android:exported="true"
             android:label="Pocket XR">
             <meta-data

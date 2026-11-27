@@ -412,7 +412,10 @@ private class PanelGl(var panel: SpacePanel, private val frames: PanelDrain, bro
  * land inside the app's content and every scroll is logged (FlipSpaces/Input); the mode is
  * logged only when it really changes; a trackpad touch gives focus back to the focused panel.
  */
-class SpaceRenderer(private val context: Context) : GLSurfaceView.Renderer {
+class SpaceRenderer(
+    private val context: Context,
+    private val cv10Optics: Boolean = false,
+) : GLSurfaceView.Renderer {
     private val tag = "FlipSpaces/Space"
 
     /** Text from the app's string resources, in the phone's language. */
@@ -924,14 +927,15 @@ class SpaceRenderer(private val context: Context) : GLSurfaceView.Renderer {
         // 0.5.9: the glasses' real field of view (GlassesOptics), one eye's share of the surface.
         // 0.5.14: a side by side surface is always split; 2D there puts the same picture in both halves.
         // Ultrawide: the 3840 x 1080 surface is one flat canvas, not two eyes, though Android cannot tell it from 3D.
-        stereo = StereoLayout.mode(next.surfaceWidth, next.surfaceHeight, !ultrawide)
-        eyes = if (ultrawide) StereoLayout.eyes(StereoMode.MONO, next.surfaceWidth, next.surfaceHeight, store.ipdMm)
+        stereo = if (cv10Optics) StereoMode.SIDE_BY_SIDE else StereoLayout.mode(next.surfaceWidth, next.surfaceHeight, !ultrawide)
+        eyes = if (cv10Optics || ultrawide) StereoLayout.eyes(stereo, next.surfaceWidth, next.surfaceHeight, store.ipdMm)
         else com.hayeco.flipspaces.core.spatial.ViewModeChoice.eyes(viewPlan, next.surfaceWidth, next.surfaceHeight, store.ipdMm)
         appliedPlan = viewPlan
         // 0.5.26: the projection is the glasses' screen in this mode, so 2D uses their full field of view.
         val sbs = stereo == StereoMode.SIDE_BY_SIDE
         val screen = store.screen(sbs)
-        frustum = if (ultrawide) store.optics(false).ultrawideFrustum(next.surfaceWidth, next.surfaceHeight) else next.frustum(store.optics(sbs), stereo)
+        val optics = if (cv10Optics) Cv10Optics.optics else store.optics(sbs)
+        frustum = if (ultrawide) optics.ultrawideFrustum(next.surfaceWidth, next.surfaceHeight) else next.frustum(optics, stereo)
         pointer.frustum = frustum
         xr.fitViewHeightDeg = if (ultrawide) frustum.verticalFovDeg else null
         // 0.5.27: each side by side eye's picture adjust, and the pointer's pixels mapped through it.
@@ -942,12 +946,12 @@ class SpaceRenderer(private val context: Context) : GLSurfaceView.Renderer {
         fitLauncher()
         // 0.5.91: in the glasses' own degrees (the One said the Aura's 54.5 by 32.3 in 0.5.91's first run).
         Log.i(tag, screen.line(if (sbs) "their 3D mode" else "2D", store.model.tanPerPx1to1))
-        screenHint(screen, sbs)
+        if (!cv10Optics) screenHint(screen, sbs)
         Log.i(
             tag,
             "viewport ${next.surfaceWidth}x${next.surfaceHeight}, display ${next.inputWidth}x${next.inputHeight}: ${stereo.label}" +
                 (if (stereo == StereoMode.SIDE_BY_SIDE) (if (eyes.all { it.offset == Vec3.ZERO }) " (2D: the same picture in both halves)" else " (eyes %.0f mm apart)".format(store.ipdMm)) else "") +
-                ", each eye %dx%d at %.1f by %.1f degrees (%s)".format(frustum.widthPx, frustum.heightPx, frustum.horizontalFovDeg, frustum.verticalFovDeg, store.optics(sbs).line()) +
+                ", each eye %dx%d at %.1f by %.1f degrees (%s)".format(frustum.widthPx, frustum.heightPx, frustum.horizontalFovDeg, frustum.verticalFovDeg, optics.line()) +
                 // 0.5.15: the per-row pose and the panel filter in use for this view.
                 (if (stereo == StereoMode.SIDE_BY_SIDE) "; per-row pose %s for side by side, %s per panel pixel".format(if (store.rowPoseSbs) "on" else "off", if (store.footprintFilter) "the footprint filter (four taps)" else "one bilinear tap")
                 else "; per-row pose %s in 2D".format(if (store.rowPose) "on" else "off")) +
@@ -1158,7 +1162,7 @@ class SpaceRenderer(private val context: Context) : GLSurfaceView.Renderer {
         logThermal()
         offHead.update(HeadTracker.tracking && HeadTracker.lyingStill, nowMs)?.let { Log.i(tag, it) }
         followGlassesScreen()
-        syncPictureAdjust()
+        if (!cv10Optics) syncPictureAdjust()
         // 0.5.26: why the Glasses warp turned itself off (or was refused), said on the glasses.
         // 1.4.1: a line from the display control (Steady mode in 6DoF on the One series).
         GlassesNotice.take()?.let { (text, ms) -> say(text, ms) }
@@ -1259,7 +1263,7 @@ class SpaceRenderer(private val context: Context) : GLSurfaceView.Renderer {
             HeadTracker.setDrawSmoothing(store.drawSmoothing)
             // 1.2.8 (Discussion #24, a VITURE Beast in its 32:9 mode showed two copies): glasses other than XREAL's say
             // nothing over a control link, so their wide mode is one canvas unless 3D is on ([com.hayeco.flipspaces.core.spatial.WideCanvas]).
-            val wideNow = com.hayeco.flipspaces.core.spatial.WideCanvas.isCanvas(
+            val wideNow = !cv10Optics && com.hayeco.flipspaces.core.spatial.WideCanvas.isCanvas(
                 viewport.surfaceWidth, viewport.surfaceHeight, GlassesDisplayControl.stereoState, GlassesDisplayControl.ultrawideRead,
                 com.hayeco.flipspaces.core.spatial.WideCanvas.kind(store.model, store.glasses?.productId), store.view,
             )
@@ -1922,6 +1926,7 @@ class SpaceRenderer(private val context: Context) : GLSurfaceView.Renderer {
      * position and size are untouched. Never on the test card, which returns before this.
      */
     private fun drawEdgeFade() {
+        if (cv10Optics) return
         val mode = EdgeFadeSwitch.mode(store)
         val w = viewport.surfaceWidth
         val h = viewport.surfaceHeight

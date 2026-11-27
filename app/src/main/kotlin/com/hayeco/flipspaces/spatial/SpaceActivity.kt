@@ -144,12 +144,15 @@ class SpaceActivity : Activity() {
     /** 0.5.12: the phone is at severe or worse: no fast refresh is asked ([askForStereoMode]). */
     private var thermalHot = false
 
+    private val cv10Optics: Boolean
+        get() = com.hayeco.flipspaces.BuildConfig.CV10 && display?.name == Cv10Optics.DISPLAY_NAME
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         window.decorView.setBackgroundColor(Color.BLACK)
         opaqueWindow(window)
-        renderer = SpaceRenderer(this)
+        renderer = SpaceRenderer(this, cv10Optics)
         view = newGlView(this)
         setContentView(view)
         hideBars()
@@ -1195,7 +1198,7 @@ class SpaceActivity : Activity() {
      */
     private fun askForStereoMode() {
         val d = display ?: return
-        if (!openedOffPhone) return
+        if (!openedOffPhone || cv10Optics) return
         val modes = d.supportedModes.toList()
         if (loggedModes != d.displayId) {
             loggedModes = d.displayId

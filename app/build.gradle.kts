@@ -11,12 +11,23 @@ android {
     compileSdk = 37
 
     val playBuild = (findProperty("pocketxr.play") as String?) == "true"
+    val cv10 = findProperty("pocketxr.cv10") == "true"
+    val dev = findProperty("pocketxr.dev") == "true"
 
     defaultConfig {
         // The private test copy (-Ppocketxr.dev=true), beside the real app, debug signed. See docs/OPENXR-PLAN.md.
-        applicationId = if (findProperty("pocketxr.dev") == "true") "com.hayeco.flipspaces.dev" else "com.hayeco.flipspaces"
-        // Its own name on the phone, so it is never mistaken for the real app.
-        resValue("string", "app_label", if (findProperty("pocketxr.dev") == "true") "Pocket XR Test" else "Pocket XR")
+        applicationId = when {
+            cv10 -> "org.cv10.pocketxr"
+            dev -> "com.hayeco.flipspaces.dev"
+            else -> "com.hayeco.flipspaces"
+        }
+        resValue("string", "app_label", when {
+            cv10 -> "Pocket XR CV10"
+            dev -> "Pocket XR Test"
+            else -> "Pocket XR"
+        })
+        manifestPlaceholders["runtimeEnabled"] = (!cv10).toString()
+        buildConfigField("boolean", "CV10", cv10.toString())
         minSdk = 30
         targetSdk = 36
         versionCode = 219
@@ -36,7 +47,7 @@ android {
         // the GitHub release included, shows it.
         buildConfigField("boolean", "PLAY_BUILD", playBuild.toString())
         // 1.1.15: the GitHub update check's background job (UpdateJobService) is disabled in the Play build.
-        manifestPlaceholders["selfUpdates"] = (!playBuild).toString()
+        manifestPlaceholders["selfUpdates"] = (!playBuild && !cv10).toString()
     }
 
     // 0.5.98 (open source plan: the release signing key, kept by Mike only): official releases are signed with the
