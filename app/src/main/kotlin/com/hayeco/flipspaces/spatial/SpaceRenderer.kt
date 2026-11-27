@@ -1471,11 +1471,13 @@ class SpaceRenderer(
         val poseNs = System.nanoTime()
         // 0.5.57: the frame's stamp, the refresh its pose is for and when the pose was taken, for what the fences say it showed.
         clockPlan?.let { frameClock.record(it.stampNs, it.poseNs, poseNs) }
-        val trackedNow = if (ultrawide) canvasPose else HeadTracker.renderPose(presentNs)
+        // Match the external CV10 presentation time while leaving virtual display pacing and EGL stamps intact.
+        val opticalPoseNs = presentNs + cv10PoseOffsetNs
+        val trackedNow = if (ultrawide) canvasPose else HeadTracker.renderPose(opticalPoseNs)
         head = HeadView.pose(follow.relative(trackedNow), manualYaw)
         this.head = head
-        setHeadPos(headPositionAt(presentNs, hoverLocked))
-        drawnHeads.add(presentNs, head)
+        setHeadPos(headPositionAt(opticalPoseNs, hoverLocked))
+        drawnHeads.add(opticalPoseNs, head)
         // 0.5.21: while the glasses warp, this frame carries its render pose in its top rows.
         // 0.5.25 (a frame whose record does not parse drops the glasses out of scene mode 1): every
         // frame carries one, the last pose held on a frame with no head pose, rather than a frame with none.
@@ -1486,7 +1488,7 @@ class SpaceRenderer(
         // 0.5.24: the 3D record tests run only on a side by side picture.
         GlassesWarp.pictureStereo = eyes.size > 1
         if (HeadTracker.tracking) {
-            poseToPhotons.add((presentNs - poseNs) / 1e6)
+            poseToPhotons.add((opticalPoseNs - poseNs) / 1e6)
             HeadTracker.newestSampleNs.takeIf { it > 0L }?.let { imuAge.add((poseNs - it) / 1e6) }
         }
         val projection = frustum.projection()
@@ -1498,8 +1500,8 @@ class SpaceRenderer(
         // 0.5.21: not while the glasses warp: they warp each 32 row band to its own light time from the
         // one pose in the record, so a per-row pose here would be corrected twice.
         val rows = if (!warping && store.rowPoseFor(stereo == StereoMode.SIDE_BY_SIDE) && HeadTracker.tracking) rowTimingNow(periodNs) else null
-        val headTop = rows?.takeUnless { hoverLocked || ultrawide }?.let { HeadView.pose(follow.relative(HeadTracker.renderPose(presentNs + it.topNs, record = false)), manualYaw) }
-        val headBottom = rows?.takeUnless { hoverLocked || ultrawide }?.let { HeadView.pose(follow.relative(HeadTracker.renderPose(presentNs + it.bottomNs, record = false)), manualYaw) }
+        val headTop = rows?.takeUnless { hoverLocked || ultrawide }?.let { HeadView.pose(follow.relative(HeadTracker.renderPose(opticalPoseNs + it.topNs, record = false)), manualYaw) }
+        val headBottom = rows?.takeUnless { hoverLocked || ultrawide }?.let { HeadView.pose(follow.relative(HeadTracker.renderPose(opticalPoseNs + it.bottomNs, record = false)), manualYaw) }
         if (warpEyes) {
             // 0.5.25: the newest buffer turned onto the window by the newest pose, the top and the bottom row's when
             // the per-row pose is on (the row model at 60 Hz), each eye through its own homography.
@@ -1568,6 +1570,10 @@ class SpaceRenderer(
         // 0.5.16: each time the half frame cap lifts (or comes back), why.
         late.budget.takeCapEvent()?.let { Log.i(tag, it) }
         stampPresentTime(stampNs)
+        if (cv10PoseTrace) {
+            val yaw = Angles.of(head.forward).yawDeg
+            Log.i(tag, "CV10_POCKET_STAMP stamp=$stampNs pose=$opticalPoseNs at=$poseNs swap=${System.nanoTime()} yaw=$yaw warp=$warpEyes")
+        }
         // 0.5.58: the id this frame's swap gets, so its own present can be read back ([FrameTimestamps]).
         frameTimes.beforeSwap(clockPlan)
         perf.frame(System.nanoTime(), System.nanoTime() - start - sleptNs)?.let {
@@ -1659,6 +1665,8 @@ class SpaceRenderer(
 
     /** The per-eye late warp's buffers and which one each frame shows. */
     private val eyeWarp = EyeWarpGl(cv10Optics)
+    private val cv10PoseOffsetNs = if (cv10Optics) Cv10Optics.poseOffsetNs() else 0L
+    private val cv10PoseTrace = cv10Optics && Cv10Optics.poseTrace()
     private val lateWarp = com.hayeco.flipspaces.core.spatial.LateWarpFrames()
 
     /** The shown scene's age at its present (its own present to this frame's), ms. */

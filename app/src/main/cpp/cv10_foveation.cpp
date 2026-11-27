@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <array>
 #include <cstdint>
+#include <cstdlib>
 #include <cstring>
 #include <vector>
 
@@ -49,6 +50,22 @@ jint uniformFallback(const char* reason) {
 }
 
 } // namespace
+
+extern "C" JNIEXPORT jint JNICALL
+Java_com_hayeco_flipspaces_spatial_Cv10Optics_readPoseOffsetMs(JNIEnv*, jobject) {
+    char setting[PROP_VALUE_MAX]{};
+    if (__system_property_get("debug.pocketxr.cv10_pose_offset_ms", setting) <= 0) return 0;
+    char* end = nullptr;
+    const long value = std::strtol(setting, &end, 10);
+    return end != setting && *end == '\0' && value >= -45 && value <= 45 ? static_cast<jint>(value) : 0;
+}
+
+extern "C" JNIEXPORT jboolean JNICALL
+Java_com_hayeco_flipspaces_spatial_Cv10Optics_readPoseTrace(JNIEnv*, jobject) {
+    char setting[PROP_VALUE_MAX]{};
+    return __system_property_get("debug.pocketxr.cv10_pose_trace", setting) > 0 &&
+        std::strcmp(setting, "1") == 0 ? JNI_TRUE : JNI_FALSE;
+}
 
 extern "C" JNIEXPORT jint JNICALL
 Java_com_hayeco_flipspaces_spatial_Cv10Foveation_create(JNIEnv*, jobject, jint width, jint height,
