@@ -634,7 +634,7 @@ class SpaceRenderer(
         if (rows > 0) displayRows = rows
         // 0.5.14: a new mode (side by side at 60 Hz after 2D at 120) starts the late draw over
         // on the GL thread, so nothing measured at the old rate plans the new one.
-        val timing = com.hayeco.flipspaces.core.spatial.ModeTiming(periodNs, appVsyncOffsetNs, presentationDeadlineNs, rows, StereoLayout.isSbsMode(width, rows))
+        val timing = com.hayeco.flipspaces.core.spatial.ModeTiming(periodNs, appVsyncOffsetNs, presentationDeadlineNs, rows, cv10Optics || StereoLayout.isSbsMode(width, rows))
         if (timing.changed(modeTiming)) {
             modeTiming = timing
             timingChanged = true
@@ -945,8 +945,10 @@ class SpaceRenderer(
         pointer.viewport = next.forEye(stereo, activeAdjust())
         fitLauncher()
         // 0.5.91: in the glasses' own degrees (the One said the Aura's 54.5 by 32.3 in 0.5.91's first run).
-        Log.i(tag, screen.line(if (sbs) "their 3D mode" else "2D", store.model.tanPerPx1to1))
-        if (!cv10Optics) screenHint(screen, sbs)
+        if (!cv10Optics) {
+            Log.i(tag, screen.line(if (sbs) "their 3D mode" else "2D", store.model.tanPerPx1to1))
+            screenHint(screen, sbs)
+        }
         Log.i(
             tag,
             "viewport ${next.surfaceWidth}x${next.surfaceHeight}, display ${next.inputWidth}x${next.inputHeight}: ${stereo.label}" +
