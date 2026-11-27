@@ -236,6 +236,9 @@
             <meta-data
                 android:name="org.cv10.pocketxr.direct_surface_v1"
                 android:value="${cv10DirectSurface}" />
+            <meta-data
+                android:name="org.cv10.pocketxr.direct_quad_atlas_v1"
+                android:value="${cv10DirectSurface}" />
         </activity>
         <!-- PC screens, first proof: a PC's screen streamed from Sunshine or Apollo, opened on a Space panel like an app
              (exported, so the panel host can start it). Its own process: moonlight-common-c holds one connection per

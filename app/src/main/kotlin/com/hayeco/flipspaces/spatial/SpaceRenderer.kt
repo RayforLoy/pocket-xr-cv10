@@ -417,8 +417,14 @@ class SpaceRenderer internal constructor(
     private val cv10Optics: Boolean = false,
     private val cv10DirectEyeSize: Int = 0,
     private val cv10FramePoses: Cv10FramePoseWriter? = null,
+    private val cv10FocusEyeSize: Int = 0,
 ) : GLSurfaceView.Renderer {
     private val tag = "FlipSpaces/Space"
+    private val cv10QuadAtlas = cv10FocusEyeSize > 0
+    private val cv10FocusCrop = Mat4().apply {
+        m[0] = 1f / Cv10Optics.FOCUS_TANGENT_SCALE
+        m[5] = m[0]
+    }
     private var cv10ReferencePose: Quat? = null
     private val captureCv10Reference: ((Quat?) -> Unit)? = if (cv10FramePoses?.supportsReference == true) {
         { cv10ReferencePose = it }
@@ -1358,7 +1364,7 @@ class SpaceRenderer internal constructor(
 
         // 0.5.60 (Mike: the left eye cut on its outer edge on the Flip): the test card, straight into the window with no
         // warp, in place of everything else; drawn whatever the window's size, so a window short of the display shows.
-        if (TestCardSwitch.mode != com.hayeco.flipspaces.core.spatial.TestCardMode.OFF) {
+        if (!cv10QuadAtlas && TestCardSwitch.mode != com.hayeco.flipspaces.core.spatial.TestCardMode.OFF) {
             drawTestCard()
             lastFrameEndMs = SystemClock.uptimeMillis()
             return
@@ -1521,7 +1527,9 @@ class SpaceRenderer internal constructor(
         // one pose in the record, so a per-row pose here would be corrected twice.
         // The direct bridge can project a uniformly posed source at CV10 scanout.
         val hasMonadoReference = cv10MonadoScanoutPose && referencePose != null
-        val rows = if (!hasMonadoReference && !warping && store.rowPoseFor(stereo == StereoMode.SIDE_BY_SIDE) && HeadTracker.tracking) rowTimingNow(periodNs) else null
+        val rows = if (!cv10QuadAtlas && !hasMonadoReference && !warping &&
+            store.rowPoseFor(stereo == StereoMode.SIDE_BY_SIDE) && HeadTracker.tracking
+        ) rowTimingNow(periodNs) else null
         val headTop = rows?.takeUnless { hoverLocked || ultrawide }?.let { HeadView.pose(follow.relative(HeadTracker.renderPose(opticalPoseNs + it.topNs, record = false)), manualYaw) }
         val headBottom = rows?.takeUnless { hoverLocked || ultrawide }?.let { HeadView.pose(follow.relative(HeadTracker.renderPose(opticalPoseNs + it.bottomNs, record = false)), manualYaw) }
         var drewPose = true
@@ -1569,12 +1577,14 @@ class SpaceRenderer internal constructor(
         // last pass on the picture, after the late warp so it is fixed to the display; before the frame record's rows.
         drawEdgeFade()
         // 0.5.27: the edge check over the finished picture, when the Menu turned it on.
-        drawEdgeCheck()
-        // 0.5.68: the finished picture to a PNG when asked (the flag file); before the frame record's rows.
-        snapshot.maybeTake(viewport.surfaceWidth, viewport.surfaceHeight)
-        // 0.5.99: the finished left eye to the recording, then the red dot on the glasses only (drawn after the copy).
-        recordFrame()
-        if (warping) drawFrameRecord(recordPose!!, presentNs, start, nowMs) else if (recordAlign.aligned) endFrameRecords(nowMs, "the warp ended (${GlassesWarp.state})")
+        if (!cv10QuadAtlas) {
+            drawEdgeCheck()
+            // 0.5.68: the finished picture to a PNG when asked (the flag file); before the frame record's rows.
+            snapshot.maybeTake(viewport.surfaceWidth, viewport.surfaceHeight)
+            // 0.5.99: the finished left eye to the recording, then the red dot on the glasses only (drawn after the copy).
+            recordFrame()
+            if (warping) drawFrameRecord(recordPose!!, presentNs, start, nowMs) else if (recordAlign.aligned) endFrameRecords(nowMs, "the warp ended (${GlassesWarp.state})")
+        }
         framesSinceTiming++
         // 0.5.26: each window's new picture, for its pacing line, on the refresh it is for.
         for (p in panels.values) if (p.freshThisFrame) synchronized(p.src.pacing) { p.src.pacing.shownAt(presentNs) }
@@ -1630,40 +1640,55 @@ class SpaceRenderer internal constructor(
      * warp's eye buffer alike.
      */
     private fun drawEyes(baseProjection: Mat4, view: Mat4, viewBottom: Mat4?, head: Quat, hint: String?, nowMs: Long, adjusted: Boolean = true) {
+        val focusProjection = if (cv10QuadAtlas) cv10FocusCrop * baseProjection else null
         for ((i, eye) in eyes.withIndex()) {
             eyePass = i
             gpuTimer.end()
             gpuTimer.begin(2 + i)
             val placed = if (adjusted) placements.getOrNull(i) else null
-            if (placed != null) GLES30.glViewport(placed.vx, placed.vy, placed.vw, placed.vh)
+            // The streamed buffer uses top-origin OpenXR rectangles. GLES puts the inset row at y=0.
+            if (cv10QuadAtlas) GLES30.glViewport(eye.x, cv10FocusEyeSize, eye.width, eye.height)
+            else if (placed != null) GLES30.glViewport(placed.vx, placed.vy, placed.vw, placed.vh)
             else if (eyes.size > 1) GLES30.glViewport(eye.x, eye.y, eye.width, eye.height)
             val projection = placed?.let { it.crop() * baseProjection } ?: baseProjection
             val eyeShift = if (eye.offset == Vec3.ZERO) null else Mat4.translation(-eye.offset)
-            val viewProj = if (eyeShift == null) projection * view else projection * eyeShift * view
-            eyeProjection = projection
-            eyeView = view
-            eyeOffset = eye.offset
-            rowFix = viewBottom?.let { b -> com.hayeco.flipspaces.core.spatial.RowScan.fix(viewProj, if (eyeShift == null) projection * b else projection * eyeShift * b).m }
-            // 0.5.20 (Mike: the cursor behind the launcher): one eye's pass in [SpaceLayer.ORDER], the
-            // cursor last, after every panel, menu and the launcher; [CursorDepth] puts it in front of
-            // them in the room too, so both eyes see it on top.
-            val rays = pointerRays()
-            for (layer in com.hayeco.flipspaces.core.spatial.SpaceLayer.ORDER) when (layer) {
-                // Back to front, in the order hit tests use: nearer panels, then the most recently
-                // raised or focused, cover the others.
-                com.hayeco.flipspaces.core.spatial.SpaceLayer.WINDOWS -> layout.drawOrder().forEach { drawPanel(it, viewProj, nowMs) }
-                com.hayeco.flipspaces.core.spatial.SpaceLayer.CONTROL_PANEL -> if (controls.isOpen) drawControls(viewProj, rays)
-                com.hayeco.flipspaces.core.spatial.SpaceLayer.LAUNCHER -> drawLauncherTiles(viewProj, rays)
-                com.hayeco.flipspaces.core.spatial.SpaceLayer.HOME -> drawHome(viewProj, rays)
-                com.hayeco.flipspaces.core.spatial.SpaceLayer.DELAY_CHECK -> drawDelayCheck(viewProj, head)
-                com.hayeco.flipspaces.core.spatial.SpaceLayer.LEVEL_CHECK -> drawLevelCheck(eyeShift?.let { projection * it } ?: projection)
-                com.hayeco.flipspaces.core.spatial.SpaceLayer.EDGE_HINT -> drawEdgeHint(viewProj, head, hint)
-                com.hayeco.flipspaces.core.spatial.SpaceLayer.CURSOR -> drawCursor(head, viewProj)
+            drawEye(projection, view, viewBottom, eye.offset, eyeShift, head, hint, nowMs)
+            if (focusProjection != null) {
+                val x = eye.x + (eye.width - cv10FocusEyeSize) / 2
+                GLES30.glViewport(x, 0, cv10FocusEyeSize, cv10FocusEyeSize)
+                drawEye(focusProjection, view, null, eye.offset, eyeShift, head, hint, nowMs)
             }
         }
         eyePass = 0
         rowFix = null
         eyeOffset = Vec3.ZERO
+    }
+
+    private fun drawEye(
+        projection: Mat4, view: Mat4, viewBottom: Mat4?, offset: Vec3, eyeShift: Mat4?,
+        head: Quat, hint: String?, nowMs: Long,
+    ) {
+        val viewProj = if (eyeShift == null) projection * view else projection * eyeShift * view
+        eyeProjection = projection
+        eyeView = view
+        eyeOffset = offset
+        rowFix = viewBottom?.let { b -> com.hayeco.flipspaces.core.spatial.RowScan.fix(viewProj, if (eyeShift == null) projection * b else projection * eyeShift * b).m }
+        // 0.5.20 (Mike: the cursor behind the launcher): one eye's pass in [SpaceLayer.ORDER], the
+        // cursor last, after every panel, menu and the launcher; [CursorDepth] puts it in front of
+        // them in the room too, so both eyes see it on top.
+        val rays = pointerRays()
+        for (layer in com.hayeco.flipspaces.core.spatial.SpaceLayer.ORDER) when (layer) {
+            // Back to front, in the order hit tests use: nearer panels, then the most recently
+            // raised or focused, cover the others.
+            com.hayeco.flipspaces.core.spatial.SpaceLayer.WINDOWS -> layout.drawOrder().forEach { drawPanel(it, viewProj, nowMs) }
+            com.hayeco.flipspaces.core.spatial.SpaceLayer.CONTROL_PANEL -> if (controls.isOpen) drawControls(viewProj, rays)
+            com.hayeco.flipspaces.core.spatial.SpaceLayer.LAUNCHER -> drawLauncherTiles(viewProj, rays)
+            com.hayeco.flipspaces.core.spatial.SpaceLayer.HOME -> drawHome(viewProj, rays)
+            com.hayeco.flipspaces.core.spatial.SpaceLayer.DELAY_CHECK -> drawDelayCheck(viewProj, head)
+            com.hayeco.flipspaces.core.spatial.SpaceLayer.LEVEL_CHECK -> drawLevelCheck(eyeShift?.let { projection * it } ?: projection)
+            com.hayeco.flipspaces.core.spatial.SpaceLayer.EDGE_HINT -> drawEdgeHint(viewProj, head, hint)
+            com.hayeco.flipspaces.core.spatial.SpaceLayer.CURSOR -> drawCursor(head, viewProj)
+        }
     }
 
     /** 0.5.26: the eye pass's projection, view and eye offset, for [comfortViewProj]. */
@@ -1750,6 +1775,7 @@ class SpaceRenderer internal constructor(
      */
     private fun lateWarpOn(): Boolean {
         val why = when {
+            cv10QuadAtlas -> "Monado CV10 four-view projection"
             eyes.size < 2 -> "2D"
             !store.lateWarpSbs -> "off in the settings"
             !lateNow -> LATE_DRAW_OFF
@@ -1827,7 +1853,7 @@ class SpaceRenderer internal constructor(
     /** Works out [placements] for the eyes in use: side by side (real 3D and "2D in 3D") only. */
     private fun placeEyes() {
         val sbs = stereo == StereoMode.SIDE_BY_SIDE && eyes.size > 1
-        placements = if (!sbs || pictureAdjust.neutral) emptyList()
+        placements = if (cv10QuadAtlas || !sbs || pictureAdjust.neutral) emptyList()
         else eyes.mapIndexed { i, e -> pictureAdjust.place(i, e, true)?.takeIf { !it.whole } }
     }
 

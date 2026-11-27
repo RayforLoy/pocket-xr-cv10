@@ -59,6 +59,7 @@ import javax.microedition.khronos.egl.EGLSurface
 private const val SHELL_UID = 2000
 private const val CV10_DIRECT_SURFACE = "org.cv10.pocketxr.extra.RENDER_SURFACE"
 private const val CV10_DIRECT_EYE_SIZE = "org.cv10.pocketxr.extra.RENDER_EYE_SIZE"
+private const val CV10_DIRECT_FOCUS_SIZE = "org.cv10.pocketxr.extra.RENDER_FOCUS_SIZE"
 
 /**
  * The Space: full screen on the glasses, an OpenGL ES 3 scene of app panels around the user.
@@ -168,7 +169,8 @@ class SpaceActivity : Activity() {
         if (cv10Output != null) {
             cv10PoseWriter = intent.extras?.getBinder(Cv10FramePoseWriter.EXTRA)?.let(Cv10FramePoseWriter::open)
         }
-        renderer = SpaceRenderer(this, cv10Optics, eyeSize, cv10PoseWriter)
+        val focusSize = if (cv10Output != null) intent.getIntExtra(CV10_DIRECT_FOCUS_SIZE, 0) else 0
+        renderer = SpaceRenderer(this, cv10Optics, eyeSize, cv10PoseWriter, focusSize)
         view = newGlView(this)
         setContentView(view)
         hideBars()
@@ -206,8 +208,11 @@ class SpaceActivity : Activity() {
             return null
         }
         val eyeSize = intent.getIntExtra(CV10_DIRECT_EYE_SIZE, 0)
+        val focusSize = intent.getIntExtra(CV10_DIRECT_FOCUS_SIZE, 0)
         return intent.getParcelableExtra(CV10_DIRECT_SURFACE, Surface::class.java)?.let { surface ->
-            if (!surface.isValid || eyeSize !in 1600..3200) {
+            if (!surface.isValid || eyeSize !in 1600..3200 ||
+                (focusSize != 0 && (eyeSize != Cv10Optics.CONTEXT_EYE_SIZE || focusSize !in 720..eyeSize))
+            ) {
                 surface.release()
                 return null
             }

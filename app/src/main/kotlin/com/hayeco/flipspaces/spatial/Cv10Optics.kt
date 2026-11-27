@@ -10,11 +10,12 @@ import kotlin.math.tan
 @Keep
 internal object Cv10Optics {
     const val DISPLAY_NAME = "Monado CV10 Pocket XR Optics"
-    private const val EYE_SIZE = 1600
+    const val CONTEXT_EYE_SIZE = 1600
+    const val FOCUS_TANGENT_SCALE = 0.4f
     private const val HALF_FOV_DEG = 47.5
 
     private val diagonalFov = Math.toDegrees(2 * atan(sqrt(2.0) * tan(Math.toRadians(HALF_FOV_DEG))))
-    val optics = GlassesOptics(EYE_SIZE, EYE_SIZE, diagonalFov.toFloat())
+    val optics = GlassesOptics(CONTEXT_EYE_SIZE, CONTEXT_EYE_SIZE, diagonalFov.toFloat())
 
     fun poseOffsetNs() = readIfAvailable(0, ::readPoseOffsetMs) * 1_000_000L
     fun poseTrace() = readIfAvailable(false, ::readPoseTrace)
