@@ -18,6 +18,7 @@ internal object Cv10Optics {
 
     fun poseOffsetNs() = readIfAvailable(0, ::readPoseOffsetMs) * 1_000_000L
     fun poseTrace() = readIfAvailable(false, ::readPoseTrace)
+    fun monadoScanoutPose() = readIfAvailable(false, ::readMonadoScanoutPose)
 
     private fun <T> readIfAvailable(default: T, read: () -> T): T = runCatching {
         System.loadLibrary("flipspaces_frametimes")
@@ -26,4 +27,5 @@ internal object Cv10Optics {
 
     private external fun readPoseOffsetMs(): Int
     private external fun readPoseTrace(): Boolean
+    private external fun readMonadoScanoutPose(): Boolean
 }

@@ -67,6 +67,15 @@ Java_com_hayeco_flipspaces_spatial_Cv10Optics_readPoseTrace(JNIEnv*, jobject) {
         std::strcmp(setting, "1") == 0 ? JNI_TRUE : JNI_FALSE;
 }
 
+extern "C" JNIEXPORT jboolean JNICALL
+Java_com_hayeco_flipspaces_spatial_Cv10Optics_readMonadoScanoutPose(JNIEnv*, jobject) {
+    char setting[PROP_VALUE_MAX]{};
+    const bool projection = __system_property_get("debug.cv10.pocket_atw", setting) > 0 &&
+        std::strcmp(setting, "1") == 0;
+    return projection && __system_property_get("debug.xrt.CV10_SCANOUT_FEEDBACK", setting) > 0 &&
+        std::strcmp(setting, "true") == 0 ? JNI_TRUE : JNI_FALSE;
+}
+
 extern "C" JNIEXPORT jint JNICALL
 Java_com_hayeco_flipspaces_spatial_Cv10Foveation_create(JNIEnv*, jobject, jint width, jint height,
                                                        jint firstFbo, jint secondFbo) {

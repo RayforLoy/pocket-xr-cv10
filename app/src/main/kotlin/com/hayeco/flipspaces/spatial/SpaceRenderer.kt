@@ -423,6 +423,7 @@ class SpaceRenderer internal constructor(
     private val captureCv10Reference: ((Quat?) -> Unit)? = if (cv10FramePoses?.supportsReference == true) {
         { cv10ReferencePose = it }
     } else null
+    private val cv10MonadoScanoutPose = captureCv10Reference != null && Cv10Optics.monadoScanoutPose()
 
     /** Text from the app's string resources, in the phone's language. */
     private fun str(id: Int, vararg args: Any): String = context.getString(id, *args)
@@ -1518,7 +1519,9 @@ class SpaceRenderer internal constructor(
         // 0.5.15: the per-row pose has its own setting in side by side, off until checked on the Aura.
         // 0.5.21: not while the glasses warp: they warp each 32 row band to its own light time from the
         // one pose in the record, so a per-row pose here would be corrected twice.
-        val rows = if (!warping && store.rowPoseFor(stereo == StereoMode.SIDE_BY_SIDE) && HeadTracker.tracking) rowTimingNow(periodNs) else null
+        // The direct bridge can project a uniformly posed source at CV10 scanout.
+        val hasMonadoReference = cv10MonadoScanoutPose && referencePose != null
+        val rows = if (!hasMonadoReference && !warping && store.rowPoseFor(stereo == StereoMode.SIDE_BY_SIDE) && HeadTracker.tracking) rowTimingNow(periodNs) else null
         val headTop = rows?.takeUnless { hoverLocked || ultrawide }?.let { HeadView.pose(follow.relative(HeadTracker.renderPose(opticalPoseNs + it.topNs, record = false)), manualYaw) }
         val headBottom = rows?.takeUnless { hoverLocked || ultrawide }?.let { HeadView.pose(follow.relative(HeadTracker.renderPose(opticalPoseNs + it.bottomNs, record = false)), manualYaw) }
         var drewPose = true
