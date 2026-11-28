@@ -421,6 +421,7 @@ class SpaceRenderer internal constructor(
 ) : GLSurfaceView.Renderer {
     private val tag = "FlipSpaces/Space"
     private val cv10QuadAtlas = cv10FocusEyeSize > 0
+    private var cv10QuadFoveation = false
     private val cv10FocusCrop = Mat4().apply {
         m[0] = 1f / Cv10Optics.FOCUS_TANGENT_SCALE
         m[5] = m[0]
@@ -768,6 +769,7 @@ class SpaceRenderer internal constructor(
     }
 
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
+        cv10QuadFoveation = cv10QuadAtlas && Cv10Optics.quadFoveation()
         // A new context: every texture is gone, so panels start over on fresh displays.
         panels.values.forEach { p -> p.displayId?.let { closeDisplay(it) } }
         panels.clear()
@@ -1652,7 +1654,9 @@ class SpaceRenderer internal constructor(
             else if (eyes.size > 1) GLES30.glViewport(eye.x, eye.y, eye.width, eye.height)
             val projection = placed?.let { it.crop() * baseProjection } ?: baseProjection
             val eyeShift = if (eye.offset == Vec3.ZERO) null else Mat4.translation(-eye.offset)
+            if (cv10QuadFoveation) Cv10Optics.setQuadContextRate(true)
             drawEye(projection, view, viewBottom, eye.offset, eyeShift, head, hint, nowMs)
+            if (cv10QuadFoveation) Cv10Optics.setQuadContextRate(false)
             if (focusProjection != null) {
                 val x = eye.x + (eye.width - cv10FocusEyeSize) / 2
                 GLES30.glViewport(x, 0, cv10FocusEyeSize, cv10FocusEyeSize)

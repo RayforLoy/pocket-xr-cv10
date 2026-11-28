@@ -14,6 +14,7 @@
 namespace {
 
 // GL_EXT_fragment_shading_rate tokens are absent from the NDK 27 headers.
+constexpr GLenum rate1x1 = 0x96A6;
 constexpr GLenum rate2x2 = 0x96A9;
 constexpr GLenum rateAttachment = 0x96D1;
 constexpr GLenum keepRate = 0x96D2;
@@ -26,6 +27,7 @@ constexpr uint8_t encoded2x2 = 5; // log2(width) in bits 2–3, log2(height) in 
 constexpr char tag[] = "PocketXR-CV10";
 
 using GetRates = void (*)(GLsizei, GLsizei, GLsizei*, GLenum*);
+using SetRate = void (*)(GLenum);
 using AttachRate = void (*)(GLenum, GLenum, GLuint, GLint, GLsizei, GLsizei, GLsizei);
 using CombineRates = void (*)(GLenum, GLenum);
 
@@ -34,14 +36,28 @@ CombineRates combineRates() {
     return entry;
 }
 
-bool supportsAttachment() {
+SetRate drawRate() {
+    static const auto entry = reinterpret_cast<SetRate>(eglGetProcAddress("glShadingRateEXT"));
+    return entry;
+}
+
+bool supportsExtension(const char* extension) {
     GLint count = 0;
     glGetIntegerv(GL_NUM_EXTENSIONS, &count);
     for (GLint i = 0; i < count; ++i) {
         const auto* name = reinterpret_cast<const char*>(glGetStringi(GL_EXTENSIONS, i));
-        if (name && std::strcmp(name, "GL_EXT_fragment_shading_rate_attachment") == 0) return true;
+        if (name && std::strcmp(name, extension) == 0) return true;
     }
     return false;
+}
+
+bool supportsCoarseRate(GLsizei samples) {
+    const auto getRates = reinterpret_cast<GetRates>(eglGetProcAddress("glGetFragmentShadingRatesEXT"));
+    if (!getRates) return false;
+    std::array<GLenum, 9> rates{};
+    GLsizei count = 0;
+    getRates(samples, rates.size(), &count, rates.data());
+    return std::find(rates.begin(), rates.end(), rate2x2) != rates.end();
 }
 
 jint uniformFallback(const char* reason) {
@@ -76,6 +92,33 @@ Java_com_hayeco_flipspaces_spatial_Cv10Optics_readMonadoScanoutPose(JNIEnv*, job
         std::strcmp(setting, "true") == 0 ? JNI_TRUE : JNI_FALSE;
 }
 
+extern "C" JNIEXPORT jboolean JNICALL
+Java_com_hayeco_flipspaces_spatial_Cv10Optics_initQuadFoveation(JNIEnv*, jobject) {
+    char setting[PROP_VALUE_MAX]{};
+    if (__system_property_get("debug.pocketxr.cv10_quad_ffr", setting) <= 0 || std::strcmp(setting, "1") != 0) {
+        return JNI_FALSE;
+    }
+    if (!supportsExtension("GL_EXT_fragment_shading_rate") || !drawRate()) {
+        return uniformFallback("draw-call shading rate unavailable");
+    }
+    GLint samples = 0;
+    glGetIntegerv(GL_SAMPLES, &samples);
+    if (!supportsCoarseRate(std::max(1, samples))) {
+        return uniformFallback("2x2 shading unsupported for the direct surface");
+    }
+    drawRate()(rate2x2);
+    const GLenum error = glGetError();
+    drawRate()(rate1x1);
+    if (error != GL_NO_ERROR) return uniformFallback("direct framebuffer rejected 2x2 shading");
+    __android_log_print(ANDROID_LOG_INFO, tag, "CV10 quad GLES FFR active: 2x2 context, 1x1 inset");
+    return JNI_TRUE;
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_hayeco_flipspaces_spatial_Cv10Optics_setQuadContextRate(JNIEnv*, jobject, jboolean coarse) {
+    drawRate()(coarse ? rate2x2 : rate1x1);
+}
+
 extern "C" JNIEXPORT jint JNICALL
 Java_com_hayeco_flipspaces_spatial_Cv10Foveation_create(JNIEnv*, jobject, jint width, jint height,
                                                        jint firstFbo, jint secondFbo) {
@@ -83,17 +126,12 @@ Java_com_hayeco_flipspaces_spatial_Cv10Foveation_create(JNIEnv*, jobject, jint w
     if (__system_property_get("debug.pocketxr.cv10_ffr", setting) > 0 && std::strcmp(setting, "0") == 0) {
         return uniformFallback("disabled by debug.pocketxr.cv10_ffr");
     }
-    if (!supportsAttachment()) return uniformFallback("GL_EXT_fragment_shading_rate_attachment unavailable");
-    const auto getRates = reinterpret_cast<GetRates>(eglGetProcAddress("glGetFragmentShadingRatesEXT"));
-    const auto attach = reinterpret_cast<AttachRate>(eglGetProcAddress("glFramebufferShadingRateEXT"));
-    if (!getRates || !attach || !combineRates()) return uniformFallback("missing GLES entry points");
-
-    std::array<GLenum, 9> rates{};
-    GLsizei count = 0;
-    getRates(1, rates.size(), &count, rates.data());
-    if (std::find(rates.begin(), rates.end(), rate2x2) == rates.end()) {
-        return uniformFallback("2x2 shading unsupported");
+    if (!supportsExtension("GL_EXT_fragment_shading_rate_attachment")) {
+        return uniformFallback("GL_EXT_fragment_shading_rate_attachment unavailable");
     }
+    const auto attach = reinterpret_cast<AttachRate>(eglGetProcAddress("glFramebufferShadingRateEXT"));
+    if (!attach || !combineRates()) return uniformFallback("missing GLES entry points");
+    if (!supportsCoarseRate(1)) return uniformFallback("2x2 shading unsupported");
     GLint minWidth = 0, minHeight = 0, maxWidth = 0, maxHeight = 0;
     glGetIntegerv(minTileWidth, &minWidth);
     glGetIntegerv(minTileHeight, &minHeight);
