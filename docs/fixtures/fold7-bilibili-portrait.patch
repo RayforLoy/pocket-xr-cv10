@@ -1,0 +1,46 @@
+diff --git a/app/src/main/kotlin/com/hayeco/flipspaces/spatial/SpaceActivity.kt b/app/src/main/kotlin/com/hayeco/flipspaces/spatial/SpaceActivity.kt
+index 5914a60..0e31a06 100644
+--- a/app/src/main/kotlin/com/hayeco/flipspaces/spatial/SpaceActivity.kt
++++ b/app/src/main/kotlin/com/hayeco/flipspaces/spatial/SpaceActivity.kt
+@@ -209,10 +209,13 @@ class SpaceActivity : Activity() {
+         }
+         val eyeSize = intent.getIntExtra(CV10_DIRECT_EYE_SIZE, 0)
+         val focusSize = intent.getIntExtra(CV10_DIRECT_FOCUS_SIZE, 0)
++        val validDimensions = if (focusSize == 0) {
++            eyeSize in 1600..3200
++        } else {
++            eyeSize in 1280..Cv10Optics.CONTEXT_EYE_SIZE && focusSize in 720..eyeSize
++        }
+         return intent.getParcelableExtra(CV10_DIRECT_SURFACE, Surface::class.java)?.let { surface ->
+-            if (!surface.isValid || eyeSize !in 1600..3200 ||
+-                (focusSize != 0 && (eyeSize != Cv10Optics.CONTEXT_EYE_SIZE || focusSize !in 720..eyeSize))
+-            ) {
++            if (!surface.isValid || !validDimensions) {
+                 surface.release()
+                 return null
+             }
+diff --git a/app/src/main/kotlin/com/hayeco/flipspaces/spatial/SpaceStore.kt b/app/src/main/kotlin/com/hayeco/flipspaces/spatial/SpaceStore.kt
+index f9c136a..8e0ff5c 100644
+--- a/app/src/main/kotlin/com/hayeco/flipspaces/spatial/SpaceStore.kt
++++ b/app/src/main/kotlin/com/hayeco/flipspaces/spatial/SpaceStore.kt
+@@ -110,13 +110,15 @@ class SpaceStore(context: Context) {
+ 
+     // 0.5.36 (Mike: Further/Closer and Curve should act on the selected window only): the wraparound is retired, so a
+     // layout saved wrapped comes back unwrapped, each window at its own distance and curve.
+-    fun layout(): SpaceLayout = LayoutCodec.decode(prefs.getString(KEY_LAYOUT, null)).let { l ->
+-        if (l.wrap == null) l else com.hayeco.flipspaces.core.spatial.SpaceWrap.off(l, SpaceSession.curveDefault).also { saveLayout(it) }
++    fun layout(): SpaceLayout {
++        val scene = SpaceLayout().add("Bilibili", "tv.danmaku.bili", "tv.danmaku.bili.MainActivityV2", curve = 0.3f)
++        android.util.Log.i("PocketXR-CV10", "CV10 benchmark layout: tv.danmaku.bili, one centered window")
++        val (layout, panel) = checkNotNull(scene)
++        return layout.replace(panel.copy(widthDeg = 27f, heightDeg = 48f, appWidthDp = 420f, appHeightDp = 747f))
+     }
+ 
+-    fun saveLayout(layout: SpaceLayout) {
+-        prefs.edit().putString(KEY_LAYOUT, LayoutCodec.encode(layout)).apply()
+-    }
++    @Suppress("UNUSED_PARAMETER")
++    fun saveLayout(layout: SpaceLayout) = Unit
+ 
+     // 0.5.91 (Mike's One: "everything is upside down"): per model, its default until one is picked; the Aura keeps its key.
+     // 1.2.10 (Discussion #24): VITURE glasses' default by the USB product plugged in, so the Beast starts the right way up.
