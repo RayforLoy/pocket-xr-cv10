@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <item type="drawable" name="ic_launcher_background">@android:color/black</item>
+    <item type="drawable" name="ic_launcher_foreground">@drawable/ic_launcher</item>
+    <item type="drawable" name="ic_launcher_monochrome">@drawable/ic_launcher</item>
+</resources>

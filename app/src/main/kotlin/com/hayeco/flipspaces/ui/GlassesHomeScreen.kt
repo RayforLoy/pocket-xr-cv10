@@ -22,8 +22,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.hayeco.flipspaces.R
 import com.hayeco.flipspaces.SpacesState
 import com.hayeco.flipspaces.core.AppEntry
 import com.hayeco.flipspaces.core.spatial.FlatBanner
@@ -57,7 +59,7 @@ fun GlassesHomeScreen(
     Box(Modifier.fillMaxSize().padding(32.dp)) {
         Column(Modifier.align(Alignment.TopStart)) {
             Text(DateFormat.getTimeInstance(DateFormat.SHORT).format(now), style = MaterialTheme.typography.displayMedium)
-            Text("Pocket XR", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.primary)
+            Text(stringResource(R.string.app_label), style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.primary)
             Text(displaySummary, style = MaterialTheme.typography.bodySmall)
             status?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
             banner?.let { FlatBannerCard(it, onFix, Modifier.width(560.dp).padding(top = 12.dp)) }

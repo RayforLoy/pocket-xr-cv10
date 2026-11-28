@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Original CV10 Spatial Desk artwork. Two spatial displays and a desk stand. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="#58CFBF" android:pathData="M54,32 L80,39 L80,61 L73,59 L73,44 L54,39 Z" />
+    <path android:fillColor="#356379" android:pathData="M29,38 Q29,35 32,35 L66,40 Q69,40.5 69,44 L69,64 Q69,67 66,67 L32,62 Q29,61.5 29,58 Z" />
+    <path android:fillColor="#8AE9D5" android:pathData="M34,41 L64,45 L64,61 L34,57 Z" />
+    <path android:fillColor="#EFA767" android:pathData="M46,64 L52,65 L52,71 L62,73 L62,77 L37,73 L37,69 L46,70 Z" />
+</vector>

@@ -329,7 +329,7 @@ private fun Header(connected: Boolean) {
         Image(painterResource(R.drawable.ic_launcher), contentDescription = null, modifier = Modifier.size(56.dp))
         Spacer(Modifier.width(14.dp))
         Column {
-            Text("Pocket XR", style = MaterialTheme.typography.headlineMedium)
+            Text(stringResource(R.string.app_label), style = MaterialTheme.typography.headlineMedium)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 StatusDot(if (connected) Color(Look.ACCENT) else Color(Look.INK_3))
                 Spacer(Modifier.width(6.dp))

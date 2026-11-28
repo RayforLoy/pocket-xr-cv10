@@ -22,7 +22,7 @@ android {
             else -> "com.hayeco.flipspaces"
         }
         resValue("string", "app_label", when {
-            cv10 -> "Pocket XR CV10"
+            cv10 -> "CV10 Spatial Desk"
             dev -> "Pocket XR Test"
             else -> "Pocket XR"
         })
@@ -152,6 +152,11 @@ android {
     // 1.1.0: the add-on's link (IAddon, IAddonCallback) is compiled into both apps from the add-on's one copy. 1.6.3: in the
     // Play build it comes with the add-on's services from :addon-play instead (below), so there is still one copy.
     sourceSets {
+        if (cv10) {
+            for (buildType in listOf("debug", "release")) {
+                getByName(buildType).res.directories.add("src/cv10/res")
+            }
+        }
         getByName("main") {
             if (!play) aidl.directories.add("../addon/src/main/aidl")
             // PC screens: Moonlight's Java streaming code (GPLv3), kept apart from Pocket XR's own (src/moonlight/README.md).
